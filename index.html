@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Office Planner</title>
+<script src="./recovery.js"></script>
+<!-- Three.js: ネット接続があればCDNから、無ければ同フォルダの three.min.js から読む -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+  if (typeof THREE === 'undefined') {
+    document.write('<script src="./three.min.js"><\/script>');
+  }
+</script>
+<script src="./GLTFLoader.js"></script>
+<script src="./models.js"></script>
+<script src="./models_embed.js"></script>
+<script src="./textures_embed.js"></script>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<script>
+/* テーマ: 'auto'(端末の設定に従う) / 'light' / 'dark'。ページ表示直後に反映してチラつきを防ぐ */
+(function(){
+  var KEY='op_theme_v1', mq=null;
+  try{ mq=window.matchMedia('(prefers-color-scheme: dark)'); }catch(e){}
+  function mode(){ try{ var v=localStorage.getItem(KEY); return (v==='light'||v==='dark')?v:'auto'; }catch(e){ return 'auto'; } }
+  function dark(m){ return m==='dark' || (m==='auto' && (!mq || mq.matches)); }
+  var LABEL={auto:'🌓 自動',light:'☀ ライト',dark:'🌙 ダーク'};
+  function label(){
+    var b=document.getElementById('btn-theme'), m=mode();
+    if(b){ b.textContent=LABEL[m]; b.title='テーマ切替（自動＝端末の設定に合わせる）'; }
+  }
+  function apply(m, persist){
+    if(persist){ try{ localStorage.setItem(KEY,m); }catch(e){} }
+    document.body.classList.toggle('light-mode', !dark(m));
+    label();
+    try{ if(typeof draw==='function') draw(); }catch(e){}
+    try{ if(typeof window._opApply3DTheme==='function') window._opApply3DTheme(); }catch(e){}
+  }
+  window._opThemeMode=mode;
+  window._opApplyTheme=apply;
+  document.body.classList.toggle('light-mode', !dark(mode()));
+  document.addEventListener('DOMContentLoaded', label);
+  if(mq){
+    var onChg=function(){ if(mode()==='auto') apply('auto',false); };
+    if(mq.addEventListener) mq.addEventListener('change',onChg); else if(mq.addListener) mq.addListener(onChg);
+  }
+})();
+</script>
+
+<div id="header">
+  <div class="logo"><span>Office</span> Planner</div>
+  <div class="spacer"></div>
+  <button class="hbtn primary" id="btn-import">📥 読込</button>
+  <button class="hbtn" id="btn-export">📤 保存</button>
+  <button class="hbtn" id="btn-share" title="レイアウトを共有リンク(URL)にします">🔗 共有</button>
+  <button class="hbtn" id="btn-imgexp" title="図面を高解像度の画像(PNG)で保存します">🖼 画像保存</button>
+  <button class="hbtn" id="btn-ruler">📏 ルーラー</button>
+  <button class="hbtn" id="btn-theme" title="テーマ切替">🌓 モード</button>
+  <button class="hbtn danger" id="btn-clear">🗑 全クリア</button>
+</div>
+
+<div id="app">
+  <div id="sidebar">
+    <div id="sb-tabs">
+      <div class="sb-tab active" data-tab="furniture"><span class="sb-tab-ico">🪑</span><span class="sb-tab-txt">家具</span></div>
+      <div class="sb-tab" data-tab="structure"><span class="sb-tab-ico">🧱</span><span class="sb-tab-txt">構造</span></div>
+      <div class="sb-tab" data-tab="genba"><span class="sb-tab-ico">🧰</span><span class="sb-tab-txt">備品</span></div>
+      <div class="sb-tab" data-tab="office"><span class="sb-tab-ico">🖥</span><span class="sb-tab-txt">OA用品</span></div>
+      <div class="sb-tab" data-tab="doujin"><span class="sb-tab-ico">📚</span><span class="sb-tab-txt">即売会</span></div>
+      <div class="sb-tab" data-tab="lines"><span class="sb-tab-ico">🔌</span><span class="sb-tab-txt">配線</span></div>
+      <div class="sb-tab" data-tab="other"><span class="sb-tab-ico">👤</span><span class="sb-tab-txt">その他</span></div>
+      <div class="sb-tab" data-tab="layers"><span class="sb-tab-ico">🗂</span><span class="sb-tab-txt">レイヤー</span></div>
+    </div>
+    <div id="sb-content"></div>
+  </div>
+
+  <div id="canvas-area">
+    <div id="canvas-scroll"><div id="canvas-wrap"><canvas id="main-canvas"></canvas></div></div>
+    <div id="ruler-overlay"></div>
+    <div id="active-layer-badge">レイヤー: 家具</div>
+    <div id="zoom-controls">
+      <button class="zoom-btn" id="zoom-in">+</button>
+      <div id="zoom-label">100%</div>
+      <button class="zoom-btn" id="zoom-out">−</button>
+      <button class="zoom-btn" id="zoom-fit" title="部屋にフィット" style="font-size:12px;">⊡</button>
+      <button class="zoom-btn" id="zoom-all" title="全体にフィット（部屋＋置いたものすべて）" style="font-size:12px;">⛶</button>
+    </div>
+  </div>
+
+  <div id="right-panel">
+    <div class="panel-section">
+      <div class="panel-title">表示設定</div>
+      <div class="toggle-row"><span class="toggle-label">グリッド(10cm)</span><div class="toggle on" id="tgl-grid-fine"></div></div>
+      <div class="toggle-row"><span class="toggle-label">グリッド(1m)</span><div class="toggle on" id="tgl-grid-coarse"></div></div>
+      <div class="toggle-row"><span class="toggle-label">ラベル</span><div class="toggle on" id="tgl-labels"></div></div>
+      <div class="toggle-row"><span class="toggle-label" style="padding-left:12px;">└ 名前</span><div class="toggle on" id="tgl-lbl-name"></div></div>
+      <div class="toggle-row"><span class="toggle-label" style="padding-left:12px;">└ 物品ID</span><div class="toggle" id="tgl-lbl-id"></div></div>
+      <div class="toggle-row"><span class="toggle-label" style="padding-left:12px;">└ 細目・メモ</span><div class="toggle" id="tgl-lbl-note"></div></div>
+      <div class="toggle-row"><span class="toggle-label">スナップ</span><div class="toggle on" id="tgl-snap"></div></div>
+      <div class="toggle-row"><span class="toggle-label" title="白黒印刷で見やすい表示にします">白黒印刷モード</span><div class="toggle" id="tgl-mono"></div></div>
+    </div>
+    <div class="panel-section">
+      <div class="panel-title">部屋サイズ</div>
+      <div class="prop-label">幅 (m)</div>
+      <input class="prop-input" id="room-w-input" type="number" step="0.1" min="0.5" max="100" value="8.24">
+      <div class="prop-label">奥行 (m)</div>
+      <input class="prop-input" id="room-h-input" type="number" step="0.1" min="0.5" max="100" value="5.70">
+      <div class="info-row" style="margin-top:6px"><span class="info-label">面積</span><span class="info-val" id="room-area">46.97 m²</span></div>
+      <div class="info-row"><span class="info-label">家具数</span><span class="info-val" id="obj-count">0</span></div>
+      <div class="info-row"><span class="info-label">線数</span><span class="info-val" id="line-count">0</span></div>
+    </div>
+    <div class="panel-section">
+      <div class="panel-title">部屋の外・表示範囲</div>
+      <div class="prop-label">部屋の外の余白 (m)</div>
+      <input class="prop-input" id="work-margin-input" type="number" step="1" min="0" max="50" value="3">
+      <div class="info-row" style="margin-top:6px"><span class="info-label">部屋の外にある物</span><span class="info-val" id="outside-count">0個</span></div>
+      <div style="display:flex;gap:4px;margin-top:4px;">
+        <button class="action-btn" id="btn-outside-select" style="margin-bottom:0;padding:5px;font-size:10px;">選択</button>
+        <button class="action-btn" id="btn-outside-return" style="margin-bottom:0;padding:5px;font-size:10px;">中へ戻す</button>
+      </div>
+    </div>
+    <div class="panel-section">
+      <details id="obj-list-sec">
+        <summary class="panel-title" id="obj-list-sum" style="cursor:pointer;">📋 物のリスト</summary>
+        <input class="prop-input" id="obj-list-filter" placeholder="名前・物品ID・細目で検索（図上で強調）" style="margin:6px 0;">
+        <div id="obj-list" style="max-height:200px;overflow:auto;"></div>
+      </details>
+    </div>
+    <div id="prop-panel">
+      <div id="no-sel"><div style="font-size:22px;margin-bottom:6px;">🖱️</div>クリックで選択<br>Ctrl+クリックで複数選択<br><br><span style="font-size:10px;color:var(--text3)">Delete: 削除<br>R: 90°回転<br>Ctrl+C/V: コピペ<br>←↑→↓: 10cm移動</span></div>
+    </div>
+  </div>
+</div>
+
+<div id="statusbar">
+  <div class="sb-item"><div class="sb-dot"></div> オフライン動作</div>
+  <div class="sb-item" id="sb-pos">X: — Y: —</div>
+  <div class="sb-item" id="sb-sel">未選択</div>
+  <div class="sb-item" id="sb-mode">選択モード</div>
+  <div class="sb-item" style="margin-left:auto;" id="sb-save">—</div>
+</div>
+
+<div id="ctx-menu">
+  <div class="ctx-item" id="ctx-copy">📋 コピー <span style="margin-left:auto;font-size:10px;color:var(--text3)">Ctrl+C</span></div>
+  <div class="ctx-item" id="ctx-paste">📌 貼り付け <span style="margin-left:auto;font-size:10px;color:var(--text3)">Ctrl+V</span></div>
+  <div class="ctx-item" id="ctx-duplicate">⧉ 複製</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" id="ctx-rot90">↻ 90° 回転</div>
+  <div class="ctx-item" id="ctx-rot-90">↺ −90° 回転</div>
+  <div class="ctx-item" id="ctx-front">⬆ 最前面へ</div>
+  <div class="ctx-item" id="ctx-back">⬇ 最背面へ</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item danger" id="ctx-del">🗑 削除 <span style="margin-left:auto;font-size:10px;opacity:.6">Del</span></div>
+</div>
+
+<div class="modal-overlay" id="modal-clear">
+  <div class="modal">
+    <h3>⚠️ 全クリア確認</h3>
+    <p>すべての家具・線を削除して初期状態に戻します。この操作は取り消せません。</p>
+    <div class="modal-btns">
+      <button class="modal-btn" id="mc-cancel">キャンセル</button>
+      <button class="modal-btn danger" id="mc-ok">クリア実行</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-share">
+  <div class="modal">
+    <h3>🔗 共有リンク</h3>
+    <p>以下のURLにレイアウト情報が含まれます。コピーして共有してください。</p>
+    <textarea id="share-url" readonly></textarea>
+    <div id="share-len-info" style="font-size:11px;color:var(--text3);margin:-4px 0 10px;"></div>
+    <div class="modal-btns">
+      <button class="modal-btn" id="ms-close">閉じる</button>
+      <button class="modal-btn primary" id="ms-copy">📋 コピー</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-import">
+  <div class="modal">
+    <h3>📥 データ読み込み</h3>
+    <p>保存したJSONファイルを選択するか、共有URLを貼り付けてください。</p>
+    <div id="tpl-section" style="margin-bottom:12px; padding:10px; background:var(--surface2); border:1px solid var(--border); border-radius:6px;">
+      <div style="font-size:11px; font-weight:bold; color:var(--accent); margin-bottom:6px;">📚 テンプレート / サンプルから読込</div>
+      <div style="display:flex; gap:6px;">
+        <select id="tpl-select" style="flex:1; min-width:0; background:var(--surface); border:1px solid var(--border); color:var(--text); border-radius:5px; padding:5px 8px; font-size:12px;"></select>
+        <button class="modal-btn primary" id="tpl-load-btn" style="padding:5px 12px;">開く</button>
+      </div>
+      <div id="tpl-desc" style="font-size:10px; color:var(--text3); margin-top:4px;"></div>
+    </div>
+    <div style="margin-bottom: 12px;">
+      <button class="modal-btn primary" id="mi-file-btn" style="width: 100%;">📁 ファイルを選択して読込</button>
+      <input type="file" id="mi-file-input" accept=".json" style="display: none;">
+    </div>
+    <div style="font-size: 10px; color: var(--text3); text-align: center; margin-bottom: 10px;">または</div>
+    <textarea id="import-data" placeholder="共有URL または JSONテキスト を貼り付け..."></textarea>
+    <div class="modal-btns">
+      <button class="modal-btn" id="mi-cancel">キャンセル</button>
+      <button class="modal-btn primary" id="mi-ok">テキストから読込</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-error">
+  <div class="modal">
+    <h3>❌ エラー</h3>
+    <p id="modal-error-msg"></p>
+    <div class="modal-btns"><button class="modal-btn primary" id="me-ok">OK</button></div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-imgexp">
+  <div class="modal">
+    <h3>🖼 レイアウトを画像で保存</h3>
+    <p>画面のスクリーンショットではなく、図面を高解像度で描き直してPNGにします。ラベル・グリッドの表示設定は、いまの画面のものを使います。</p>
+    <div class="ie-row"><label for="ie-area">範囲</label>
+      <select id="ie-area">
+        <option value="all">部屋＋置いたもの全体</option>
+        <option value="room">部屋のみ</option>
+        <option value="work">表示範囲すべて（部屋の外の余白まで）</option>
+      </select></div>
+    <div class="ie-row"><label for="ie-q">解像度</label>
+      <select id="ie-q">
+        <option value="std">標準（長辺 約2400px）</option>
+        <option value="high">高（長辺 約4800px）</option>
+        <option value="max">最高（長辺 約9000px）</option>
+      </select></div>
+    <div class="ie-row"><label for="ie-theme">配色</label>
+      <select id="ie-theme">
+        <option value="light">ライト（白背景・カラー）</option>
+        <option value="mono">白黒印刷用</option>
+        <option value="current">いまの表示のまま</option>
+      </select></div>
+    <div class="ie-info" id="ie-info"></div>
+    <div class="modal-btns">
+      <button class="modal-btn" id="ie-cancel">キャンセル</button>
+      <button class="modal-btn primary" id="ie-ok">PNGを保存</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script src="./items.js"></script>
+<script src="./editor-2d.js"></script>
+<script src="./editor-ui.js"></script>
+<script src="./storage.js"></script>
+<script src="./view3d.js"></script>
+<script src="./help.js"></script>
+<script src="./excel-export.js"></script>
+<script src="./easter.js"></script>
+</body>
+</html>
